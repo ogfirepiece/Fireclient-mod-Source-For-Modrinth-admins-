@@ -1,0 +1,106 @@
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.guardsquare:proguard-gradle:7.10.0'
+    }
+}
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+repositories {
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "fireclient" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+    def version = project.version
+    inputs.property "version", version
+
+    filesMatching("fabric.mod.json") {
+        expand "version": version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+}
+
+java {
+    withSourcesJar()
+
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    def projectName = project.name
+    inputs.property "projectName", projectName
+
+    from("LICENSE") {
+        rename { "${it}_$projectName"}
+    }
+}
+
+afterEvaluate {
+    tasks.register("obfuscateJar", proguard.gradle.ProGuardTask) {
+        dependsOn tasks.named("jar")
+        configuration "proguard-rules.pro"
+
+        injars tasks.named("jar").get().archiveFile
+        outjars layout.buildDirectory.file("libs/${project.name}-${project.version}-obf.jar")
+
+        def configNames = [
+            "runtimeClasspath", "compileClasspath",
+            "clientRuntimeClasspath", "clientCompileClasspath"
+        ]
+        def libFiles = [] as Set
+        configNames.each { name ->
+            def cfg = configurations.findByName(name)
+            if (cfg != null) {
+                libFiles.addAll(cfg.files)
+            }
+        }
+        libFiles.each { f ->
+            libraryjars f.path
+        }
+
+        def javaHome = System.getProperty("java.home")
+        fileTree("${javaHome}/jmods") {
+            include "*.jmod"
+        }.forEach { jmod ->
+            libraryjars jmod.path, jarfilter: "!**.jar", filter: "!module-info.class"
+        }
+    }
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            from components.java
+        }
+    }
+
+    repositories {
+    }
+}
